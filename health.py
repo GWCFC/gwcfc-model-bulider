@@ -131,7 +131,7 @@ def check_models():
 
 # -- 2. Builds: are the builder's jobs failing? ----------------------------------------------------------------------
 def check_builds():
-    repo = os.environ.get("GITHUB_REPOSITORY") or "ralphhtml/gwcfc-model-bulider"
+    repo = os.environ.get("GITHUB_REPOSITORY") or "GWCFC/gwcfc-model-bulider"
     tok = os.environ.get("GITHUB_TOKEN") or ""
     hdr = dict(UA, Accept="application/vnd.github+json", **({"Authorization": f"Bearer {tok}"} if tok else {}))
     try:
@@ -152,6 +152,37 @@ def check_builds():
         if lvl != "ok":
             lines.append(f"{name}: {fails} of the last {len(recent)} failed")
         worst = max(worst, lvl, key=["ok", "warn", "bad"].index)
+    # Dec 13, 2026: no model was uploaded for four hours while this said "none failing". The move to the GWCFC
+    # organization cancelled the clock and the builds, the clock (which only starts its successor when it succeeds)
+    # stopped, and the builds after it waited in GitHub's queue. Cancelled and waiting runs are neither a success nor
+    # a failure, so the count above never saw them. These look at them.
+    rank = ["ok", "warn", "bad"].index
+    try:
+        b = get(f"https://api.github.com/repos/{repo}/actions/workflows/build.yml/runs?per_page=50",
+                headers=hdr).json().get("workflow_runs") or []
+        c = get(f"https://api.github.com/repos/{repo}/actions/workflows/clock.yml/runs?per_page=10",
+                headers=hdr).json().get("workflow_runs") or []
+    except Exception:                                   # noqa: BLE001
+        b = c = None
+    when = lambda x: datetime.fromisoformat(x["created_at"].replace("Z", "+00:00"))       # noqa: E731
+    if b is not None:
+        ok = [when(x) for x in b if x.get("conclusion") == "success"]
+        since = age_min(max(ok)) if ok else None
+        if since is None or since > 120:
+            lines.append(f"the newest build that worked was started {fmt_age(since)} ago" if since is not None
+                         else "none of the last 50 build runs worked")
+            worst = max(worst, "bad", key=rank)
+        stuck = [x for x in b if x.get("status") != "completed" and 45 < age_min(when(x)) < 12 * 60]
+        if stuck:
+            lines.append(f"{len(stuck)} build runs waiting over 45 min (oldest {fmt_age(max(age_min(when(x)) for x in stuck))})")
+            worst = max(worst, "warn", key=rank)
+        cancelled = sum(1 for x in b[:20] if x.get("conclusion") == "cancelled")
+        if cancelled >= 3:
+            lines.append(f"{cancelled} of the last 20 build runs were cancelled")
+            worst = max(worst, "warn", key=rank)
+    if c is not None and not any(x.get("status") != "completed" and age_min(when(x)) < 12 * 60 for x in c):
+        lines.append("the clock is not running, so nothing new is being started")
+        worst = max(worst, "bad", key=rank)
     add("builds", "Model builds", worst, "; ".join(lines) or f"{len(by)} kinds of job, none failing")
 
 

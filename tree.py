@@ -296,6 +296,7 @@ def run_weeklies(base, key):
     Returns False when nothing could be asked of ECMWF at all (then there is no check-in)."""
     import gfs_pipeline as G
     import ecmwf_weeklies as W
+    import hf_store
     import requests
     todo = [(W.NAME, W.OUT, W.build), (W.SEAS_NAME, W.SEAS_OUT, W.build_seasonal)]
     # What the server has: its newest run's manifest, put where the job looks, so a run it has whole is not drawn
@@ -330,6 +331,9 @@ def run_weeklies(base, key):
         if run == t_run and not t_part and t_fields:
             log(f"{name}: the server has {run} whole")
             continue
+        if hf_store.enabled() and hf_store.has(name, W.REGION, run):
+            log(f"{name}: Hugging Face has {run}")
+            continue
         try:
             fn()
         except Exception as e:                          # noqa: BLE001
@@ -344,6 +348,15 @@ def run_weeklies(base, key):
             continue
         if man.get("partial") or (run == t_run and len(man.get("fields") or {}) < t_fields):
             log(f"{name}: {run} came out with {len(man.get('fields') or {})} products, fewer than the server's; kept back")
+            continue
+        if hf_store.enabled():
+            # Dec 13, 2026: the web host's store answered every part with SiteGround's bot check (HTTP 202) from
+            # 22:27 UTC Dec 12, so the weeklies failed while the model builds, which go to Hugging Face, went on. They
+            # go there too now, the way side.py sends its runs; the site reads any run on the Hugging Face list
+            # from there.
+            B.to_webp(run_dir)
+            hf_store.send_run(run_dir, name, W.REGION, run, log=log)
+            log(f"{name}: uploaded {run} to Hugging Face")
             continue
         files = [n for n in os.listdir(run_dir) if not n.startswith(".") and os.path.isfile(os.path.join(run_dir, n))]
         n_parts = 0
