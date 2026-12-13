@@ -30,6 +30,12 @@ EARLY_MIN = 20          # start asking this long before the timetable's time
 TICK_S = 300
 RECHECK_S = 540         # a run found not out yet is asked about again after this long
 REDO_MIN = 25           # the same model is not started again within this long (a build that failed is retried then)
+# Dec 13, 2026: the other jobs a clock starts in one tick. GitHub gives this repository about ten machines at a time,
+# and a clock that had just started (after the move to the GWCFC organization broke the chain) started all thirteen
+# at once: Side models, WeatherNext 2 and the rest took every machine for half an hour and more while 32 model builds
+# waited in the queue. A few per tick leaves room for the builds.
+JOBS_PER_TICK = 2
+GHOST_H = 6             # a run unfinished for longer than this is stuck at GitHub, not running (some from Dec 7 are)
 API = "https://api.github.com"
 
 
@@ -165,6 +171,25 @@ def building(repo, token):
     return out
 
 
+def unfinished(repo, token):
+    """The workflow files (like side.yml) with a run that has not ended yet: queued, waiting or running.
+
+    A second run started while one is still going only waits behind it (or cancels it), so the clock leaves those
+    alone. Empty when GitHub cannot be asked, so the clock then starts jobs as it always did."""
+    out = set()
+    try:
+        r = gh("GET", f"/repos/{repo}/actions/runs?per_page=100", token)
+        for run in (r.json().get("workflow_runs") or []):
+            if run.get("status") == "completed":
+                continue
+            made = datetime.fromisoformat(str(run.get("created_at")).replace("Z", "+00:00"))
+            if datetime.now(timezone.utc) - made < timedelta(hours=GHOST_H):
+                out.add(os.path.basename(run.get("path") or ""))
+    except Exception:                                   # noqa: BLE001
+        pass
+    return out
+
+
 def superseded(repo, token):
     """Whether a newer clock is waiting for this one to end (started after a change to the code or by hand)."""
     me = int(os.environ.get("GITHUB_RUN_ID") or 0)
@@ -215,11 +240,16 @@ def main(argv=None):
             cap = int(sched.get("max_at_once") or 5)
             per_day = {e["t"]: (24 if e["cycles"] == "hourly" else len(e["cycles"])) for e in sched["models"]}
             ready_min = {e["t"]: int(e.get("ready_min") or 0) for e in sched["models"]}
-            for job in sched.get("jobs") or []:
-                if t0 - last.get(job["workflow"], 0) >= job["every_min"] * 60 - 30:
-                    if start(repo, token, job["workflow"]):
-                        last[job["workflow"]] = t0
-                        log(f"started {job['workflow']}")
+            # The model builds come first: the other jobs are started a few a tick, the most overdue first, and never
+            # one that is still going.
+            going = unfinished(repo, token)
+            jobs_due = [j for j in sched.get("jobs") or [] if j["workflow"] not in going
+                        and t0 - last.get(j["workflow"], 0) >= j["every_min"] * 60 - 30]
+            jobs_due.sort(key=lambda j: -(t0 - last.get(j["workflow"], 0)) / (j["every_min"] * 60))
+            for job in jobs_due[:JOBS_PER_TICK]:
+                if start(repo, token, job["workflow"]):
+                    last[job["workflow"]] = t0
+                    log(f"started {job['workflow']}")
             # The site's own jobs (Dec 4, 2026): GitHub's timer skips most of them in the site's repository (RAWS ran 5
             # times in 3 days, hourly), so this clock starts them on time. Needs the secret SITE_DISPATCH_TOKEN, a
             # token allowed to start workflows there and nothing else.
