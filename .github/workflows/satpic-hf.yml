@@ -1,0 +1,61 @@
+name: Satellite pictures to Hugging Face
+
+# The satellite builder's picture groups (ralphhtml/gwcfc-sat-builder, sat.py --group ...), run here because this
+# repository holds the Hugging Face token: GOES-East, GOES-West, Himawari, GK2A and the global composite's pictures go
+# to the public dataset gwcfc/gwcfc-models-3 (sat.py hf_pic_upload) instead of the AWS parsing server (Dec 15, 2026).
+# The page reads them from there whenever the copy is fresh. Each group asks for its own next run after 15 minutes.
+# (Meteosat stays with the satellite builder: its pictures need the EUMETSAT login, which only that repository has.)
+on:
+  workflow_dispatch:
+    inputs:
+      group:
+        description: "One group (boxes, conus, fulldisk, world, global), or all"
+        required: false
+        default: "all"
+  push:
+    branches: [main]
+    paths: ["trigger/satpic"]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  draw:
+    name: ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON((github.event.inputs.group && github.event.inputs.group != 'all') && format('["{0}"]', github.event.inputs.group) || '["boxes", "conus", "fulldisk", "world", "global"]') }}
+    concurrency:
+      group: satpic-hf-${{ matrix.group }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ralphhtml/gwcfc-sat-builder
+          path: sb
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r sb/requirements.txt
+      - run: echo "HDF5_PLUGIN_PATH=$(python3 -c 'import hdf5plugin; print(hdf5plugin.PLUGINS_PATH)')" >> "$GITHUB_ENV"
+      - name: Draw and send
+        working-directory: sb
+        env:
+          GWCFC_BASE: ${{ secrets.GWCFC_BASE }}
+          GWCFC_UPLOAD_KEY: ${{ secrets.GWCFC_UPLOAD_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GWCFC_HF_PIC_REPO: gwcfc/gwcfc-models-3
+          GROUP: ${{ matrix.group }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          ( sleep 900 && gh workflow run satpic-hf.yml --repo "$REPO" --ref main -f group="$GROUP" && echo "asked for the next $GROUP run" ) &
+          asker=$!
+          python3 sat.py --group "$GROUP" --loop 320
+          status=$?
+          kill "$asker" 2>/dev/null || true
+          exit $status
