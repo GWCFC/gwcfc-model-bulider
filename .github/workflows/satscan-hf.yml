@@ -39,6 +39,8 @@ jobs:
           GWCFC_BASE: ${{ secrets.GWCFC_BASE }}
           GWCFC_UPLOAD_KEY: ${{ secrets.GWCFC_UPLOAD_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          # A dataset this repository's token already writes to (it cannot make a new one); its prune squashes it.
+          GWCFC_HF_SAT_REPO: gwcfc/gwcfc-models-4
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
