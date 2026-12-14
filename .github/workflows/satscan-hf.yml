@@ -1,0 +1,50 @@
+name: Satellite scans to Hugging Face
+
+# The satellite builder's scans job (ralphhtml/gwcfc-sat-builder, sat.py --group scans), run here because this
+# repository already holds the Hugging Face token: the packed full disks of GOES-East, GOES-West, Himawari, GK2A and
+# Meteosat go to the public dataset gwcfc/gwcfc-sat (sat.py hf_send_scans) instead of the parsing server, whose disk
+# is full and refuses them (HTTP 507 since Dec 14, 2026). The page reads that dataset whenever its copy is fresh.
+# Like the satellite builder's own jobs it asks for its next run after 15 minutes, which takes over from this one.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["trigger/satscan"]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: satscan-hf
+  cancel-in-progress: true
+
+jobs:
+  scans:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ralphhtml/gwcfc-sat-builder
+          path: sb
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r sb/requirements.txt
+      - run: echo "HDF5_PLUGIN_PATH=$(python3 -c 'import hdf5plugin; print(hdf5plugin.PLUGINS_PATH)')" >> "$GITHUB_ENV"
+      - name: Pack and send
+        working-directory: sb
+        env:
+          GWCFC_BASE: ${{ secrets.GWCFC_BASE }}
+          GWCFC_UPLOAD_KEY: ${{ secrets.GWCFC_UPLOAD_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          ( sleep 900 && gh workflow run satscan-hf.yml --repo "$REPO" --ref main && echo "asked for the next run" ) &
+          asker=$!
+          python3 sat.py --group scans --loop 320
+          status=$?
+          kill "$asker" 2>/dev/null || true
+          exit $status
