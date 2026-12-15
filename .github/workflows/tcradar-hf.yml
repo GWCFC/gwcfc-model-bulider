@@ -3,7 +3,11 @@ name: Hurricane Hunter radar to Hugging Face
 # TC-RADAR (the P-3 tail Doppler archive, 1997 to 2024) drawn once and kept on Hugging Face (tcradar_hf.py), so the
 # page no longer asks the parsing server for it (Dec 15, 2026). By hand, or by a push to trigger/tcradar; never on
 # pull requests.
+# Pushes to trigger/ files from this side did not start it (Dec 16, 2026), so it also runs once a day: each run
+# draws only what is still missing, so once the archive is all there it only checks.
 on:
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
   push:
     branches: [main]
