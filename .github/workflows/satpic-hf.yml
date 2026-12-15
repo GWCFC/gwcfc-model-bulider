@@ -48,6 +48,7 @@ jobs:
           GWCFC_BASE: ${{ secrets.GWCFC_BASE }}
           GWCFC_UPLOAD_KEY: ${{ secrets.GWCFC_UPLOAD_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GWCFC_NO_SERVER: "1"
           GWCFC_HF_PIC_REPO: gwcfc/gwcfc-models-3
           GROUP: ${{ matrix.group }}
           GH_TOKEN: ${{ github.token }}
