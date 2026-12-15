@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""The Hurricane Hunters' airborne radar (TC-RADAR, 1997 to 2024), drawn here once and kept on Hugging Face.
+
+The parsing server used to hold these pictures and hand them out (/tcradar/index, /places, /png). It is a fixed
+archive, so it is drawn once: the storm list and every swath at the heights forecasters look at, then the whole
+folder goes to the dataset (tcradar/ in gwcfc/gwcfc-models-3), where the page reads it (Dec 15, 2026: nothing on the
+server any more). Run again by hand, it draws only what is missing and sends only what is new.
+
+    python3 tcradar_hf.py --budget 18000
+"""
+import argparse
+import os
+import subprocess
+import sys
+
+import build as B
+
+REPO = os.environ.get("GWCFC_HF_PIC_REPO") or "gwcfc/gwcfc-models-3"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--budget", type=float, default=18000)
+    a = ap.parse_args()
+    if not B.unlock_pipeline():
+        print("could not unlock the pipeline", flush=True)
+        return 1
+    code = next(p for p in sys.path if os.path.exists(os.path.join(p, "tcradar_pipeline.py")))
+    out = os.path.expanduser("~/wxdata/tcradar")
+    os.makedirs(out, exist_ok=True)
+    from huggingface_hub import HfApi, snapshot_download
+    api = HfApi(token=os.environ["HF_TOKEN"].strip())
+    # What is already there, so a second run carries on instead of starting over.
+    try:
+        snapshot_download(REPO, repo_type="dataset", allow_patterns=["tcradar/*"], local_dir=os.path.dirname(out),
+                          token=os.environ["HF_TOKEN"].strip())
+    except Exception as e:                              # noqa: BLE001
+        print("nothing there yet:", e.__class__.__name__, flush=True)
+    env = dict(os.environ, TCRADAR_DIR=out, PYTHONPATH=code)
+    r = subprocess.run([sys.executable, os.path.join(code, "tcradar_pipeline.py"), "--index", "--bake", "--resume",
+                        "--budget", str(a.budget)], cwd=code, env=env)
+    # The mirror of the source file is not sent, only the storm list, the places and the pictures.
+    api.upload_large_folder(repo_id=REPO, repo_type="dataset", folder_path=os.path.dirname(out),
+                            allow_patterns=["tcradar/index.json", "tcradar/places.json", "tcradar/png/**"])
+    print("sent", flush=True)
+    return r.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())
