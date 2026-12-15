@@ -47,6 +47,44 @@ def thin_pass(d):
     return rows
 
 
+STORE = "https://radar.gwcfc.net"
+
+
+def seed_store(s, ops, added):
+    """The passes the parsing server kept before it was cut off (Nov 22 to Dec 12, 2026), which the site's store still
+    has under feeds/ascat_arc/<day>/, already thinned the same way: each day not yet on Hugging Face is copied there
+    once, with its index, so the Time Machine reads one archive for every day."""
+    import re
+    try:
+        days = re.findall(r'href="(\d{8})/"', s.get(f"{STORE}/store.php?ls=feeds/ascat_arc", timeout=60).text)
+    except Exception:                                    # noqa: BLE001
+        return ops, added
+    for day in days:
+        if s.get(f"{HF}/ascat/arc/{day}/index.json", timeout=60).ok:
+            continue
+        try:
+            names = re.findall(r'href="([a-z0-9_]+T\d{6}\.json)"', s.get(f"{STORE}/store.php?ls=feeds/ascat_arc/{day}", timeout=60).text)
+        except Exception:                                # noqa: BLE001
+            continue
+        idx = {"day": day, "passes": []}
+        for n in names:
+            try:
+                d = s.get(f"{STORE}/data/feeds/ascat_arc/{day}/{n}", timeout=60).json()
+            except Exception:                            # noqa: BLE001
+                continue
+            if not d.get("id") or not d.get("mid_utc") or not isinstance(d.get("rows"), list):
+                continue
+            ops.append(CommitOperationAdd(path_in_repo=f"ascat/arc/{day}/{d['id']}.json",
+                                          path_or_fileobj=json.dumps(d, separators=(",", ":")).encode()))
+            idx["passes"].append({"id": d["id"], "sensor": d.get("sensor"), "mid_utc": d["mid_utc"]})
+            added += 1
+        if idx["passes"]:
+            idx["passes"].sort(key=lambda x: x["mid_utc"])
+            ops.append(CommitOperationAdd(path_in_repo=f"ascat/arc/{day}/index.json",
+                                          path_or_fileobj=json.dumps(idx, separators=(",", ":")).encode()))
+    return ops, added
+
+
 def main():
     s = requests.Session()
     s.headers["User-Agent"] = "GWCFC builder (ascat archive)"
@@ -77,6 +115,7 @@ def main():
             idx["passes"].sort(key=lambda x: x["mid_utc"])
             ops.append(CommitOperationAdd(path_in_repo=f"ascat/arc/{day}/index.json",
                                           path_or_fileobj=json.dumps(idx, separators=(",", ":")).encode()))
+    ops, added = seed_store(s, ops, added)
     if ops:
         api.create_commit(REPO, repo_type="dataset", operations=ops, commit_message=f"ascat: {added} passes kept")
     print(f"ascat: {added} new passes kept", flush=True)
