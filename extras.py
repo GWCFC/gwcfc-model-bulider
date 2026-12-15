@@ -72,8 +72,11 @@ ONCE = {"climo": "ncep_1991_2020.npz"}
 # Built only when the store's copy of this file is older than so many days (the towns barely change).
 FRESH = {"cities": ("index.json", 7)}
 GROUPS = {
-    "quick": [("glm", 120), ("tropx", 600), ("stormsat", 600), ("recon", 600), ("feeds", 600), ("airsensors", 600),
-              ("meteoalarm", 600)],
+    "quick": [("glm", 120), ("tropx", 600), ("stormsat", 600), ("recon", 600), ("feeds", 600), ("airsensors", 600)],
+    # What the parsing server used to make round the clock for the page's live doors (Dec 15, 2026: nothing on the
+    # server any more). Its own workflow, live.yml, so a new job here starts at once instead of after the quick group's
+    # five hour round.
+    "live":  [("meteoalarm", 600)],
     "slow":  [("wafflehouse", 0), ("spaghetti", 0), ("satwinds", 0), ("wind", 0), ("ace", 0), ("nhccones", 0),
               ("stormtracks", 0), ("fronts", 0)],
     "daily": [("tornadoes", 0), ("hurritrack", 0), ("climo", 0), ("mrrl", 0), ("cities", 0), ("sst", 0)],

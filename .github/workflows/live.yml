@@ -1,0 +1,49 @@
+name: Live doors, round the clock
+
+# The jobs that stand in for the parsing server's live doors (extras.py's "live" group: Europe's warnings first), one
+# run that goes on for a few hours, the next started when it ends. Off the AWS server, Dec 15, 2026.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["trigger/live"]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    concurrency:
+      group: extras-live
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -q -r requirements.txt
+      - env:
+          GWCFC_BASE: ${{ secrets.GWCFC_BASE }}
+          GWCFC_UPLOAD_KEY: ${{ secrets.GWCFC_UPLOAD_KEY }}
+          # Brazil radars: an own REDEMET key when set (the shared public one runs out each day); empty falls back to it.
+          REDEMET_API_KEY: ${{ secrets.REDEMET_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 extras.py --group live --loop 320
+  next:
+    needs: live
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          started=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_started_at)
+          age=$(( $(date -u +%s) - $(date -u -d "$started" +%s) ))
+          if [ "$age" -gt 900 ]; then gh workflow run live.yml --repo "$REPO" --ref main; else echo "too short: not starting another"; fi
