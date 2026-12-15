@@ -1,0 +1,31 @@
+name: ASCAT passes to Hugging Face
+
+# Every ASCAT pass Triple-A Tropics publishes (it keeps 60 hours), kept on Hugging Face so the Time Machine has ASCAT
+# winds for any hour from Dec 16, 2026 on (ascat_hf.py). Every three hours, by hand, or by a push to trigger/ascat.
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["trigger/ascat"]
+
+permissions:
+  contents: read
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ascat-hf
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests huggingface_hub
+      - env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 ascat_hf.py
