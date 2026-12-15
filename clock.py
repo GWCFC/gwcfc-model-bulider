@@ -85,7 +85,7 @@ def listed(base):
         st = _listed(B.STORE)
         if st is not None:
             return st
-    return _listed(base) or {}
+    return {} if B.NO_SERVER else (_listed(base) or {})
 
 
 def _listed(base):

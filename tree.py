@@ -72,7 +72,7 @@ def fetch_newest(base, rel):
     """A file from the site's store, where every builder upload lands now, or from the server when the store does
     not have it yet. (The server's own copies of these jobs are switched off, so its files stop changing.)"""
     body = fetch(B.STORE, store_rel(rel)) if B.STORE else None
-    return body if body is not None else (fetch(base, rel) if base else None)
+    return body if body is not None else (fetch(base, rel) if base and not B.NO_SERVER else None)
 
 
 def seed(base, tree, root, rels):
@@ -304,8 +304,8 @@ def run_weeklies(base, key):
     theirs = {}
     for name, out, _fn in todo:
         try:
-            idx = requests.get(f"{base}/models/{name}/index.json", timeout=60).json()["regions"][W.REGION]
-            man = requests.get(f"{base}/models/{name}/{W.REGION}/{idx['run']}/manifest.json", timeout=60).json()
+            idx = requests.get(f"{B.read_base(base)}/models/{name}/index.json", timeout=60).json()["regions"][W.REGION]
+            man = requests.get(f"{B.read_base(base)}/models/{name}/{W.REGION}/{idx['run']}/manifest.json", timeout=60).json()
             theirs[name] = (idx["run"], len(man.get("fields") or {}), bool(man.get("partial")))
         except Exception:                               # noqa: BLE001
             theirs[name] = ("", 0, True)

@@ -102,7 +102,7 @@ def seed_top(base, tree, root, sent):
     """The server's own small files of this folder (its top level only), so the job carries on from them."""
     import requests
     try:
-        page = requests.get(f"{base}/{tree}/", timeout=60, headers={"User-Agent": "gwcfc-model-builder"}).text
+        page = requests.get(B.list_url(base, tree), timeout=60, headers={"User-Agent": "gwcfc-model-builder"}).text
     except Exception:                                   # noqa: BLE001
         return 0
     n = 0
@@ -115,7 +115,7 @@ def seed_top(base, tree, root, sent):
         if B.STORE:
             body = _get(f"{B.STORE}/{tree}/{'list.json' if name == 'latest.json' else name}")
         if body is None:
-            body = _get(f"{base}/{tree}/{name}")
+            body = _get(f"{B.read_base(base)}/{tree}/{name}")
         if body is None or len(body) > 8e6:
             continue
         with open(os.path.join(root, name), "wb") as fh:
@@ -135,7 +135,7 @@ def seed_feeds(base, root, sent):
     import requests
     hdr = {"User-Agent": "gwcfc-model-builder"}
     try:
-        page = requests.get(f"{base}/feeds/", timeout=60, headers=hdr).text
+        page = requests.get(B.list_url(base, "feeds"), timeout=60, headers=hdr).text
     except Exception:                                   # noqa: BLE001
         return 0
     n = 0
@@ -143,7 +143,7 @@ def seed_feeds(base, root, sent):
         if sub in FEEDS_SKIP:
             continue
         try:
-            listing = requests.get(f"{base}/feeds/{sub}/", timeout=60, headers=hdr).text
+            listing = requests.get(B.list_url(base, f"feeds/{sub}"), timeout=60, headers=hdr).text
         except Exception:                               # noqa: BLE001
             continue
         os.makedirs(os.path.join(root, sub), exist_ok=True)
@@ -151,7 +151,7 @@ def seed_feeds(base, root, sent):
             if not OK_NAME.match(name):
                 continue
             try:
-                r = requests.get(f"{base}/feeds/{sub}/{name}", timeout=60, headers=hdr)
+                r = requests.get(f"{B.read_base(base)}/feeds/{sub}/{name}", timeout=60, headers=hdr)
             except Exception:                           # noqa: BLE001
                 continue
             if r.status_code != 200 or len(r.content) > 8e6:
@@ -198,7 +198,7 @@ def seed_cones(base, root, sent):
     for sid in ids:
         if (state.get(sid) or {}).get("done") or not OK_DIR.match(str(sid)):
             continue
-        body = _get(f"{base}/nhccones/storms/{sid}.json")
+        body = _get(f"{B.read_base(base)}/nhccones/storms/{sid}.json")
         if body:
             with open(os.path.join(root, "storms", sid + ".json"), "wb") as fh:
                 fh.write(body)
@@ -455,7 +455,7 @@ def alerts_hist(base, code_dir, state):
             if state.get("seeded-" + key):
                 continue
             state["seeded-" + key] = True
-            body = (_get(f"{B.STORE}/feeds/{key}") if B.STORE else None) or _get(f"{base}/feeds/{key}")
+            body = (_get(f"{B.STORE}/feeds/{key}") if B.STORE else None) or (None if B.NO_SERVER else _get(f"{base}/feeds/{key}"))
             try:
                 json.loads(body or b"")
             except ValueError:
@@ -483,7 +483,7 @@ def run_job(name, base, key_path, code_dir, state, dry):
     # Seeded from where the site reads (the store, once it is set up), not the retired parsing server: files seeded are
     # counted as sent, and seeding from the server meant the store never got them (feeds/buoys.json and every radar
     # list were missing there, Nov 25, 2026). The store lists no folders, so feeds seeds nothing and sends everything.
-    seed_base = (B.STORE or base) if name == "feeds" else base
+    seed_base = B.read_base(base)
     if want_seed and not state.get("seeded-" + tree) and seed_base:
         base_for_seed = seed_base
         n = seed_top(base_for_seed, tree, root, sent)

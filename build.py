@@ -60,6 +60,24 @@ def unlock_pipeline():
 os.environ.setdefault("GWCFC_NO_UPLOADS", "1")
 os.environ.setdefault("GWCFC_MAX_TOTAL_PX", "1600000")
 
+# Nothing is read from the parsing server either (Dec 16, 2026, Ralph: "nothing on the server, like at all"): every
+# file a job carries on from is read from the site's store, and a folder's names from the store's own listing
+# (store.php?ls=). GWCFC_NO_SERVER=0 would bring the old reads back.
+NO_SERVER = (os.environ.get("GWCFC_NO_SERVER") or "1").strip() != "0"
+
+
+def read_base(base):
+    """Where a job reads its files back from: the store, not the parsing server."""
+    return STORE if (NO_SERVER and STORE) else base
+
+
+def list_url(base, path):
+    """The address of one folder's listing (links to its files and folders)."""
+    if NO_SERVER and STORE:
+        return STORE.rsplit("/data", 1)[0] + "/store.php?ls=" + path.strip("/")
+    return f"{base}/{path.strip('/')}/"
+
+
 PART_BYTES = 6 * 1024 * 1024    # the host takes at most 8 MiB in one request (PHP post_max_size; it ignores .user.ini): a bigger body arrives empty
 
 
