@@ -115,7 +115,10 @@ def main():
             idx["passes"].sort(key=lambda x: x["mid_utc"])
             ops.append(CommitOperationAdd(path_in_repo=f"ascat/arc/{day}/index.json",
                                           path_or_fileobj=json.dumps(idx, separators=(",", ":")).encode()))
-    ops, added = seed_store(s, ops, added)
+    try:
+        ops, added = seed_store(s, ops, added)
+    except Exception as e:                               # noqa: BLE001  (the old passes are a bonus: never lose the new)
+        print("store copy skipped:", e.__class__.__name__, e, flush=True)
     if ops:
         api.create_commit(REPO, repo_type="dataset", operations=ops, commit_message=f"ascat: {added} passes kept")
     print(f"ascat: {added} new passes kept", flush=True)
