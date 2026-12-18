@@ -5,9 +5,11 @@ name: Hurricane Hunter radar to Hugging Face
 # pull requests.
 # Pushes to trigger/ files from this side did not start it (Dec 16, 2026), so it also runs once a day: each run
 # draws only what is still missing, so once the archive is all there it only checks.
+# Dec 18, 2026: every 8 hours, 2.5 hours of drawing each, so the download, the drawing and the send all fit in
+# the job's time (the daily 4.7 hour runs were stopped before they could send anything).
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 */8 * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -33,4 +35,4 @@ jobs:
       - env:
           GWCFC_UPLOAD_KEY: ${{ secrets.GWCFC_UPLOAD_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: python3 tcradar_hf.py --budget 17000
+        run: python3 tcradar_hf.py --budget 9000

@@ -6,7 +6,12 @@ archive, so it is drawn once: the storm list and every swath at the heights fore
 folder goes to the dataset (tcradar/ in gwcfc/gwcfc-models-3), where the page reads it (Dec 15, 2026: nothing on the
 server any more). Run again by hand, it draws only what is missing and sends only what is new.
 
-    python3 tcradar_hf.py --budget 18000
+    python3 tcradar_hf.py --budget 9000
+
+Dec 18, 2026: the first daily runs saved nothing. The drawing clock starts only after the 1.5 GB download, and
+4.7 hours of drawing plus the download plus sending some 30,000 pictures did not fit in the job's 350 minutes, so
+GitHub stopped each run before the send and every picture was lost. Now each run draws for 2.5 hours, sends what it
+drew, and the job runs every 8 hours: the archive fills in over a few runs and nothing drawn is thrown away.
 """
 import argparse
 import os
@@ -20,7 +25,7 @@ REPO = os.environ.get("GWCFC_HF_PIC_REPO") or "gwcfc/gwcfc-models-3"
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--budget", type=float, default=18000)
+    ap.add_argument("--budget", type=float, default=9000)
     a = ap.parse_args()
     if not B.unlock_pipeline():
         print("could not unlock the pipeline", flush=True)
@@ -39,6 +44,7 @@ def main():
     env = dict(os.environ, TCRADAR_DIR=out, PYTHONPATH=code)
     r = subprocess.run([sys.executable, os.path.join(code, "tcradar_pipeline.py"), "--index", "--bake", "--resume",
                         "--budget", str(a.budget)], cwd=code, env=env)
+    print("drawn, sending", flush=True)
     # The mirror of the source file is not sent, only the storm list, the places and the pictures.
     api.upload_large_folder(repo_id=REPO, repo_type="dataset", folder_path=os.path.dirname(out),
                             allow_patterns=["tcradar/index.json", "tcradar/places.json", "tcradar/png/**"])
