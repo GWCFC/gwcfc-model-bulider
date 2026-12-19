@@ -23,6 +23,19 @@ import build as B
 REPO = os.environ.get("GWCFC_HF_PIC_REPO") or "gwcfc/gwcfc-models-3"
 
 
+def note(api, msg):
+    """A one-line status file beside the pictures (tcradar/status.txt), so how far a run got can be seen from outside,
+    without the job's logs (Dec 19, 2026: two runs left nothing at all and no clue why)."""
+    import time
+    print(msg, flush=True)
+    try:
+        api.upload_file(path_or_fileobj=(time.strftime("%Y-%m-%d %H:%M UTC ", time.gmtime()) + msg + "\n").encode(),
+                        path_in_repo="tcradar/status.txt", repo_id=REPO, repo_type="dataset",
+                        commit_message="TC-RADAR: " + msg[:60])
+    except Exception as e:                              # noqa: BLE001
+        print("status not sent:", e, flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--budget", type=float, default=9000)
@@ -42,13 +55,31 @@ def main():
     except Exception as e:                              # noqa: BLE001
         print("nothing there yet:", e.__class__.__name__, flush=True)
     env = dict(os.environ, TCRADAR_DIR=out, PYTHONPATH=code)
-    r = subprocess.run([sys.executable, os.path.join(code, "tcradar_pipeline.py"), "--index", "--bake", "--resume",
-                        "--budget", str(a.budget)], cwd=code, env=env)
+    note(api, "started")
+    # The storm list first, sent at once: the page can list the storms even before a picture is drawn.
+    r = subprocess.run([sys.executable, os.path.join(code, "tcradar_pipeline.py"), "--index"], cwd=code, env=env,
+                       capture_output=True, text=True)
+    print(r.stdout[-3000:], r.stderr[-3000:], flush=True)
+    if r.returncode != 0 or not os.path.exists(os.path.join(out, "index.json")):
+        note(api, "storm list failed: " + (r.stderr.strip().splitlines() or ["no output"])[-1][:300])
+        return 1
+    api.upload_file(path_or_fileobj=os.path.join(out, "index.json"), path_in_repo="tcradar/index.json",
+                    repo_id=REPO, repo_type="dataset", commit_message="TC-RADAR storm list")
+    note(api, "storm list sent, drawing")
+    r = subprocess.run([sys.executable, os.path.join(code, "tcradar_pipeline.py"), "--bake", "--resume",
+                        "--budget", str(a.budget)], cwd=code, env=env, stderr=subprocess.PIPE, text=True)
+    if r.returncode != 0:
+        note(api, "drawing stopped: " + (r.stderr.strip().splitlines() or ["no output"])[-1][:300])
     print("drawn, sending", flush=True)
     # The mirror of the source file is not sent, only the storm list, the places and the pictures.
-    api.upload_large_folder(repo_id=REPO, repo_type="dataset", folder_path=os.path.dirname(out),
-                            allow_patterns=["tcradar/index.json", "tcradar/places.json", "tcradar/png/**"])
-    print("sent", flush=True)
+    try:
+        api.upload_large_folder(repo_id=REPO, repo_type="dataset", folder_path=os.path.dirname(out),
+                                allow_patterns=["tcradar/index.json", "tcradar/places.json", "tcradar/png/**"])
+    except Exception as e:                              # noqa: BLE001
+        note(api, "send failed: %s %s" % (e.__class__.__name__, str(e)[:300]))
+        return 1
+    n = sum(len(f) for _, _, f in os.walk(os.path.join(out, "png")))
+    note(api, "sent, %d pictures here" % n)
     return r.returncode
 
 
