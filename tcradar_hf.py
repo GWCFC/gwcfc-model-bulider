@@ -55,7 +55,23 @@ def main():
     except Exception as e:                              # noqa: BLE001
         print("nothing there yet:", e.__class__.__name__, flush=True)
     env = dict(os.environ, TCRADAR_DIR=out, PYTHONPATH=code)
-    note(api, "started")
+    note(api, "started, downloading the archive")
+    # The 1.5 GB archive in one go, before anything reads it (Dec 21, 2026: a run said "started" and nothing more.
+    # Reading the storm list from Zenodo piece by piece, thousands of small requests, seems to hang from GitHub's
+    # machines, so the whole file comes first, with retries and a time limit, and everything after reads it from disk).
+    src = os.path.join(out, "src")
+    os.makedirs(src, exist_ok=True)
+    url = "https://zenodo.org/records/17674507/files/tc_radar_v3m_corrected_ref.nc?download=1"
+    part = os.path.join(src, "tc_radar_v3m_corrected_ref.nc.part")
+    dl = subprocess.run(["curl", "-sSfL", "--retry", "8", "--retry-delay", "20", "--retry-all-errors", "-C", "-",
+                         "--speed-limit", "50000", "--speed-time", "120", "--max-time", "5400",
+                         "-A", "GWCFCRadar/1.0 (Guta Weather and Climate Forecasting Center)", "-o", part, url],
+                        capture_output=True, text=True)
+    if dl.returncode != 0 or os.path.getsize(part) < 1_000_000_000:
+        note(api, "download failed (curl %d): %s" % (dl.returncode, dl.stderr.strip()[-300:]))
+        return 1
+    os.replace(part, os.path.join(src, "tc_radar_v3m_corrected_ref.nc"))
+    note(api, "archive downloaded (%.2f GB)" % (os.path.getsize(os.path.join(src, "tc_radar_v3m_corrected_ref.nc")) / 1e9))
     # The storm list first, sent at once: the page can list the storms even before a picture is drawn.
     r = subprocess.run([sys.executable, os.path.join(code, "tcradar_pipeline.py"), "--index"], cwd=code, env=env,
                        capture_output=True, text=True)
