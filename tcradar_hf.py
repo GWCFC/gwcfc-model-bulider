@@ -76,12 +76,17 @@ def main():
     r = subprocess.run([sys.executable, os.path.join(code, "tcradar_pipeline.py"), "--index"], cwd=code, env=env,
                        capture_output=True, text=True)
     print(r.stdout[-3000:], r.stderr[-3000:], flush=True)
+    note(api, "storm list built (exit %d)" % r.returncode)
     if r.returncode != 0 or not os.path.exists(os.path.join(out, "index.json")):
         note(api, "storm list failed: " + (r.stderr.strip().splitlines() or ["no output"])[-1][:300])
         return 1
-    api.upload_file(path_or_fileobj=os.path.join(out, "index.json"), path_in_repo="tcradar/index.json",
-                    repo_id=REPO, repo_type="dataset", commit_message="TC-RADAR storm list")
-    note(api, "storm list sent, drawing")
+    # Any failure here is noted too (Dec 21, 2026: a run stopped silently right after the download).
+    try:
+        api.upload_file(path_or_fileobj=os.path.join(out, "index.json"), path_in_repo="tcradar/index.json",
+                        repo_id=REPO, repo_type="dataset", commit_message="TC-RADAR storm list")
+        note(api, "storm list sent, drawing")
+    except Exception as e:                              # noqa: BLE001
+        note(api, "storm list not sent (%s %s), drawing anyway" % (e.__class__.__name__, str(e)[:200]))
     r = subprocess.run([sys.executable, os.path.join(code, "tcradar_pipeline.py"), "--bake", "--resume",
                         "--budget", str(a.budget)], cwd=code, env=env, stderr=subprocess.PIPE, text=True)
     if r.returncode != 0:
