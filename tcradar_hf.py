@@ -73,8 +73,13 @@ def main():
     os.replace(part, os.path.join(src, "tc_radar_v3m_corrected_ref.nc"))
     note(api, "archive downloaded (%.2f GB)" % (os.path.getsize(os.path.join(src, "tc_radar_v3m_corrected_ref.nc")) / 1e9))
     # The storm list first, sent at once: the page can list the storms even before a picture is drawn.
-    r = subprocess.run([sys.executable, os.path.join(code, "tcradar_pipeline.py"), "--index"], cwd=code, env=env,
-                       capture_output=True, text=True)
+    # At most 15 minutes (it takes seconds from the downloaded file): a hang here is noted, not silent (Dec 22, 2026).
+    try:
+        r = subprocess.run([sys.executable, os.path.join(code, "tcradar_pipeline.py"), "--index"], cwd=code, env=env,
+                           capture_output=True, text=True, timeout=900)
+    except subprocess.TimeoutExpired as e:
+        note(api, "storm list hung for 15 minutes: " + ((e.stderr or b"")[-300:].decode("utf-8", "replace") if isinstance(e.stderr, bytes) else str(e.stderr or "")[-300:]))
+        return 1
     print(r.stdout[-3000:], r.stderr[-3000:], flush=True)
     note(api, "storm list built (exit %d)" % r.returncode)
     if r.returncode != 0 or not os.path.exists(os.path.join(out, "index.json")):
