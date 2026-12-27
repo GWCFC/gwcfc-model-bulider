@@ -38,7 +38,7 @@ def note(api, msg):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--budget", type=float, default=9000)
+    ap.add_argument("--budget", type=float, default=5400)
     a = ap.parse_args()
     if not B.unlock_pipeline():
         print("could not unlock the pipeline", flush=True)
@@ -98,14 +98,40 @@ def main():
         note(api, "drawing stopped: " + (r.stderr.strip().splitlines() or ["no output"])[-1][:300])
     print("drawn, sending", flush=True)
     # The mirror of the source file is not sent, only the storm list, the places and the pictures.
+    # Sent in batches of 400 pictures, each its own commit, with the count on the status line (Dec 27, 2026: one big
+    # send of every picture at the end did not finish inside the job's time, so a stopped run kept nothing). Pictures
+    # already on Hugging Face are skipped, so each run carries on where the last one stopped.
+    from huggingface_hub import CommitOperationAdd
     try:
-        api.upload_large_folder(repo_id=REPO, repo_type="dataset", folder_path=os.path.dirname(out),
-                                allow_patterns=["tcradar/index.json", "tcradar/places.json", "tcradar/png/**"])
-    except Exception as e:                              # noqa: BLE001
-        note(api, "send failed: %s %s" % (e.__class__.__name__, str(e)[:300]))
-        return 1
-    n = sum(len(f) for _, _, f in os.walk(os.path.join(out, "png")))
-    note(api, "sent, %d pictures here" % n)
+        have = set(api.list_repo_files(REPO, repo_type="dataset"))
+    except Exception:                                   # noqa: BLE001
+        have = set()
+    todo = []
+    for root, _, files in os.walk(os.path.join(out, "png")):
+        for f in sorted(files):
+            if not f.endswith(".png"):
+                continue
+            full = os.path.join(root, f)
+            rel = "tcradar/" + os.path.relpath(full, out).replace(os.sep, "/")
+            if rel not in have:
+                todo.append((rel, full))
+    for extra in ("places.json",):
+        if os.path.exists(os.path.join(out, extra)):
+            todo.append(("tcradar/" + extra, os.path.join(out, extra)))
+    sent = 0
+    for k in range(0, len(todo), 400):
+        part = todo[k:k + 400]
+        try:
+            api.create_commit(REPO, repo_type="dataset", commit_message="TC-RADAR pictures %d to %d" % (k + 1, k + len(part)),
+                              operations=[CommitOperationAdd(path_in_repo=r, path_or_fileobj=f) for r, f in part])
+            sent += len(part)
+            if (k // 400) % 5 == 0:
+                note(api, "sending: %d of %d new pictures sent" % (sent, len(todo)))
+        except Exception as e:                          # noqa: BLE001
+            note(api, "send failed after %d of %d: %s %s" % (sent, len(todo), e.__class__.__name__, str(e)[:200]))
+            return 1
+    n = sent
+    note(api, "sent, %d new pictures this run" % n)
     return r.returncode
 
 

@@ -35,4 +35,4 @@ jobs:
       - env:
           GWCFC_UPLOAD_KEY: ${{ secrets.GWCFC_UPLOAD_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: python3 tcradar_hf.py --budget 9000
+        run: python3 tcradar_hf.py --budget 5400
