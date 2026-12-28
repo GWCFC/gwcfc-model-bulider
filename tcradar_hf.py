@@ -123,10 +123,10 @@ def main():
     # Many Requests" after the first batch. Now 5,000 pictures a commit (about 50 MB), no notes in between, and a 429
     # waits ten minutes and tries the same batch again (up to six times) instead of giving up.
     import time
-    B = 5000
+    BATCH = 5000
     sent = 0
-    for k in range(0, len(todo), B):
-        part = todo[k:k + B]
+    for k in range(0, len(todo), BATCH):
+        part = todo[k:k + BATCH]
         for tries in range(7):
             try:
                 api.create_commit(REPO, repo_type="dataset", commit_message="TC-RADAR pictures %d to %d" % (k + 1, k + len(part)),
