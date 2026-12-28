@@ -118,18 +118,29 @@ def main():
     for extra in ("places.json",):
         if os.path.exists(os.path.join(out, extra)):
             todo.append(("tcradar/" + extra, os.path.join(out, extra)))
+    # Big batches, few commits (Dec 28, 2026): the dataset allows 128 commits an hour for everything sent to it, and
+    # the satellite builders use most of them, so 400-picture batches with a status note every five ran into "429 Too
+    # Many Requests" after the first batch. Now 5,000 pictures a commit (about 50 MB), no notes in between, and a 429
+    # waits ten minutes and tries the same batch again (up to six times) instead of giving up.
+    import time
+    B = 5000
     sent = 0
-    for k in range(0, len(todo), 400):
-        part = todo[k:k + 400]
-        try:
-            api.create_commit(REPO, repo_type="dataset", commit_message="TC-RADAR pictures %d to %d" % (k + 1, k + len(part)),
-                              operations=[CommitOperationAdd(path_in_repo=r, path_or_fileobj=f) for r, f in part])
-            sent += len(part)
-            if (k // 400) % 5 == 0:
-                note(api, "sending: %d of %d new pictures sent" % (sent, len(todo)))
-        except Exception as e:                          # noqa: BLE001
-            note(api, "send failed after %d of %d: %s %s" % (sent, len(todo), e.__class__.__name__, str(e)[:200]))
-            return 1
+    for k in range(0, len(todo), B):
+        part = todo[k:k + B]
+        for tries in range(7):
+            try:
+                api.create_commit(REPO, repo_type="dataset", commit_message="TC-RADAR pictures %d to %d" % (k + 1, k + len(part)),
+                                  operations=[CommitOperationAdd(path_in_repo=r, path_or_fileobj=f) for r, f in part])
+                sent += len(part)
+                print("sent %d of %d" % (sent, len(todo)), flush=True)
+                break
+            except Exception as e:                      # noqa: BLE001
+                if "429" in str(e) and tries < 6:
+                    print("rate limited, waiting 10 minutes", flush=True)
+                    time.sleep(600)
+                    continue
+                note(api, "send failed after %d of %d: %s %s" % (sent, len(todo), e.__class__.__name__, str(e)[:200]))
+                return 1
     n = sent
     note(api, "sent, %d new pictures this run" % n)
     return r.returncode
